@@ -1,8 +1,9 @@
 import { chartCard, emptyState, esc } from '../../ui/dom.js';
 import { t } from '../../i18n/index.js';
+import { averageCard, renderAverage, tokenTrendSelect } from './averages.js';
 import { renderBudget } from './budget.js';
 import { totalsCards } from './cards.js';
-import { renderCache, renderForecast, renderTokenCost, renderWeekday } from './charts.js';
+import { renderCache, renderForecast, renderTokenCost, renderTokenTrend, renderWeekday } from './charts.js';
 import { monthlyTable } from './tables.js';
 import { renderTokenUsage } from './tokens.js';
 import { monthLabel } from './format.js';
@@ -36,11 +37,15 @@ export default {
     const { entries, allEntries, range, markup } = ctx;
     mount.innerHTML = `<div class="kpi-row">${totalsCards(ctx)}</div>
       <div class="grid12">
+        ${averageCard()}
+        ${chartCard({ span: 12, color: 'var(--c-input)', iconId: 'i-database', id: 'cs-token-trend', title: t('costs.tokenTrend.title'), sub: esc(t('costs.tokenTrend.sub')), tip: t('costs.tokenTrend.tip'), actions: tokenTrendSelect() })}
         ${cardsHtml(ctx)}
         ${monthlyTable(ctx)}
         ${chartCard({ span: 12, color: 'var(--c-output)', iconId: 'i-database', id: 'cs-tokens', title: t('costs.tokens.title'), sub: esc(t('costs.tokens.sub')), tip: t('costs.tokens.tip') })}
       </div>`;
     const host = (id) => mount.querySelector(`#${id}`);
+    renderAverage(host('cs-average'), ctx);
+    renderTokenTrend(host('cs-token-trend'), entries, range, markup);
     renderBudget(host('cs-budget'), ctx);
     renderForecast(host('cs-forecast'), ctx);
     renderTokenCost(host('cs-token-cost'), entries, range, markup);
