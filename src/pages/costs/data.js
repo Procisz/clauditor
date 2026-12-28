@@ -1,9 +1,10 @@
 import { entryCost, entryCostByType, cacheWrite1h, cacheWrite5m } from '../../core/config.js';
 import { shiftDay } from '../../core/dates.js';
 import {
-  bucketKeyOf, bucketize, cacheHitRate, cacheSavings, costByTokenType, groupTotals, hourly, pctChange, totals,
+  bucketKeyOf, bucketize, cacheHitRate, cacheSavings, costByTokenType, groupTotals, hourly, pctChange, sessionSummaries, totals,
 } from '../../core/metrics.js';
-import { calcSessionTime } from '../../core/utils.js';
+import { calcSessionTime, sessionName } from '../../core/utils.js';
+import { VIEW_OF } from './averages.js';
 import { previousMonthKey } from './format.js';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -77,11 +78,11 @@ export function costSummary(allEntries, today, markup) {
   };
 }
 
-export function bucketGroups(entries, range, markup) {
-  const { keys } = bucketize(entries, { from: range.from, to: range.to, view: range.view, markup });
+export function bucketGroups(entries, range, markup, view = range.view) {
+  const { keys } = bucketize(entries, { from: range.from, to: range.to, view, markup });
   const groups = new Map(keys.map((key) => [key, []]));
   for (const e of entries) {
-    if (e.date) groups.get(bucketKeyOf(e.date, range.view))?.push(e);
+    if (e.date) groups.get(bucketKeyOf(e.date, view))?.push(e);
   }
   return { keys, groups };
 }
@@ -90,6 +91,23 @@ export function tokenCostSeries(entries, range, markup) {
   const { keys, groups } = bucketGroups(entries, range, markup);
   const costs = keys.map((key) => costByTokenType(groups.get(key), markup));
   return { keys, series: Object.fromEntries(TOKEN_TYPES.map((type) => [type, costs.map((c) => c[type])])) };
+}
+
+const byStartThenId = (a, b) => (a.start > b.start) - (a.start < b.start) || a.sessionId.localeCompare(b.sessionId);
+
+export function tokenTotalSeries(entries, range, markup, id) {
+  if (id === 'session') {
+    const sessions = sessionSummaries(entries, markup).toSorted(byStartThenId);
+    return {
+      keys: sessions.map((s) => s.sessionId),
+      labels: sessions.map((s) => sessionName(s.sessionId, s.slug)),
+      view: 'session',
+      totals: sessions.map((s) => s.tokens),
+    };
+  }
+  const view = VIEW_OF[id];
+  const { keys, groups } = bucketGroups(entries, range, markup, view);
+  return { keys, view, totals: keys.map((key) => totals(groups.get(key)).tokens) };
 }
 
 export function cacheSeries(entries, range, markup) {

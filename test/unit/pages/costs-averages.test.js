@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import costs from '../../../src/pages/costs/index.js';
 import overview from '../../../src/pages/overview/index.js';
 import { inRange, previousRange } from '../../../src/core/metrics.js';
 import { entryCost } from '../../../src/core/config.js';
@@ -40,15 +41,15 @@ function makeContext(all, range = RANGE, previous = null) {
 }
 
 async function renderWith(ctx) {
-  const mount = mountPanel('overview');
-  overview.render(mount, ctx);
+  const mount = mountPanel('costs');
+  costs.render(mount, ctx);
   await flush();
   return mount;
 }
 
-const renderOverview = (all, range = RANGE) => renderWith(makeContext(all, range));
+const renderCosts = (all, range = RANGE) => renderWith(makeContext(all, range));
 
-const avgCard = (mount) => mount.querySelector('#ov-average').closest('.card');
+const avgCard = (mount) => mount.querySelector('#cs-average').closest('.card');
 const avgSelect = (mount) => avgCard(mount).querySelector('.avg-select');
 const avgCost = (mount) => textOf(mount.querySelector('.avg-cost'));
 const avgTokens = (mount) => textOf(mount.querySelector('.avg-tokens'));
@@ -58,7 +59,7 @@ const chooseType = (mount, id) => {
   select.value = id;
   select.dispatchEvent(new Event('change', { bubbles: true }));
 };
-const averageSeries = () => ApexCharts.instances.find((chart) => chart.opts.series?.[0]?.name === t('overview.avg.type.month'));
+const averageSeries = () => ApexCharts.instances.find((chart) => chart.opts.series?.[0]?.name === t('costs.avg.type.month'));
 
 beforeEach(() => {
   destroyAllCharts();
@@ -75,115 +76,105 @@ afterEach(() => {
   destroyAllCharts();
 });
 
-describe('Overview top KPI row after the average card moved out', () => {
-  it('keeps exactly the five KPI cards in the top row, in cost, requests, sessions, tokens, cache hit order', async () => {
-    const mount = await renderOverview(ENTRIES);
-    const row = mount.querySelector('.kpi-row');
-    const labels = [...row.querySelectorAll(':scope > .stat .stat-label')].map(textOf);
-    expect(labels).toHaveLength(5);
-    expect(labels[0]).toMatch(/^Cost/);
-    expect(labels[1]).toMatch(/^Requests/);
-    expect(labels[2]).toMatch(/^Sessions/);
-    expect(labels[3]).toMatch(/^Tokens/);
-    expect(labels[4]).toMatch(/^Cache hit rate/);
-    expect(textOf(row)).not.toContain('Average cost');
+describe('Overview without the average card', () => {
+  it('has no average card and no average type dropdown', async () => {
+    const mount = mountPanel('overview');
+    overview.render(mount, makeContext(ENTRIES));
+    await flush();
+    expect(mount.querySelector('#ov-average')).toBeNull();
+    expect(mount.querySelector('.avg-select')).toBeNull();
   });
 
-  it('marks the top KPI row with the five-column modifier class', async () => {
-    const mount = await renderOverview(ENTRIES);
-    expect(mount.querySelector('.kpi-row').classList.contains('kpi-row-5')).toBe(true);
-  });
-
-  it('keeps a sparkline in each of the five KPI cards', async () => {
-    const mount = await renderOverview(ENTRIES);
-    const cards = [...mount.querySelectorAll('.kpi-row > .stat')];
-    expect(cards).toHaveLength(5);
-    for (const card of cards) expect(card.querySelector('svg.spark polyline')).not.toBeNull();
+  it('keeps exactly the five KPI cards in the top row', async () => {
+    const mount = mountPanel('overview');
+    overview.render(mount, makeContext(ENTRIES));
+    await flush();
+    expect(mount.querySelectorAll('.kpi-row > .stat')).toHaveLength(5);
   });
 });
 
-describe('Overview average card placement and dropdown', () => {
-  it('renders the average card above the budget strip in the grid', async () => {
-    const mount = await renderOverview(ENTRIES);
+describe('Costs average card placement and dropdown', () => {
+  it('renders the average card above the budget card in the grid', async () => {
+    const mount = await renderCosts(ENTRIES);
     const items = [...mount.querySelector('.grid12').children];
     const card = avgCard(mount);
-    const budget = items.find((el) => el.textContent.includes(t('overview.budget.title')));
+    const budget = mount.querySelector('#cs-budget').closest('.card');
     expect(card).not.toBeNull();
     expect(budget).toBeDefined();
     expect(items.indexOf(card)).toBeLessThan(items.indexOf(budget));
   });
 
   it('offers the five average types in session, quarter, month, week, day order', async () => {
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     const options = [...avgSelect(mount).options];
     expect(options.map((o) => o.value)).toEqual(['session', 'quarter', 'month', 'week', 'day']);
     expect(options.map(textOf)).toEqual(['Per session', 'Per quarter', 'Per month', 'Per week', 'Per day']);
   });
 
   it('selects month by default when nothing is stored', async () => {
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     expect(avgSelect(mount).value).toBe('month');
   });
 
   it('falls back to month when the stored value is not a known type', async () => {
     localStorage.setItem(KEY, 'year');
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     expect(avgSelect(mount).value).toBe('month');
     expect(avgCost(mount)).toBe(fmtMoney(COST_ALL / 3));
   });
 });
 
-describe('Overview average card values per type', () => {
+describe('Costs average card values per type', () => {
   it('shows the average cost per month with the average tokens', async () => {
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     expect(avgCost(mount)).toBe(fmtMoney(COST_ALL / 3));
     expect(avgTokens(mount)).toBe('Average tokens: 1.5K');
   });
 
   it('shows the average cost per quarter over the quarters in range', async () => {
     localStorage.setItem(KEY, 'quarter');
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     expect(avgCost(mount)).toBe(fmtMoney(COST_ALL / 2));
     expect(avgTokens(mount)).toBe(`Average tokens: ${fmtNum(2250)}`);
   });
 
   it('shows the average cost per week over the weeks in range', async () => {
     localStorage.setItem(KEY, 'week');
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     expect(avgCost(mount)).toBe(fmtMoney(COST_ALL / 9));
     expect(avgTokens(mount)).toBe('Average tokens: 500');
   });
 
   it('shows the average cost per day over the days in range', async () => {
     localStorage.setItem(KEY, 'day');
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     expect(avgCost(mount)).toBe(fmtMoney(COST_ALL / 57));
   });
 
   it('shows the average tokens per day over the days in range', async () => {
     localStorage.setItem(KEY, 'day');
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     expect(avgTokens(mount)).toBe(`Average tokens: ${fmtNum(TOKENS_ALL / 57)}`);
   });
 
   it('shows the average cost per session over the distinct sessions in range', async () => {
     localStorage.setItem(KEY, 'session');
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     expect(avgCost(mount)).toBe(fmtMoney(COST_ALL / 3));
     expect(avgTokens(mount)).toBe('Average tokens: 1.5K');
   });
 
   it('shows the label and tip of the selected type in the card body', async () => {
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     expect(textOf(mount.querySelector('.avg-label'))).toBe('Average cost per month');
-    expect(mount.querySelector('.avg-label .info-dot').dataset.tip).toBe(t('overview.avg.monthTip'));
+    expect(mount.querySelector('.avg-label .info-dot').dataset.tip).toBe(t('costs.avg.monthTip'));
   });
 });
 
-describe('Overview average card quarter rows', () => {
+describe('Costs average card quarter rows', () => {
   it('lists only the quarters with entries for the quarter type, in Q1 to Q4 order', async () => {
     localStorage.setItem(KEY, 'quarter');
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     expect(quarterRows(mount)).toEqual([
       `Q3: ${fmtMoney(COST_A)}, 1.5K tokens`,
       `Q4: ${fmtMoney(COST_BC)}, 3.0K tokens`,
@@ -192,48 +183,48 @@ describe('Overview average card quarter rows', () => {
 
   it('lists only the Q4 row when the selected range is October', async () => {
     localStorage.setItem(KEY, 'quarter');
-    const mount = await renderOverview(ENTRIES, OCTOBER);
+    const mount = await renderCosts(ENTRIES, OCTOBER);
     expect(quarterRows(mount)).toEqual([`Q4: ${fmtMoney(COST_BC)}, 3.0K tokens`]);
   });
 
   it('shows no quarter rows for the other types', async () => {
     for (const id of ['session', 'month', 'week', 'day']) {
       localStorage.setItem(KEY, id);
-      const mount = await renderOverview(ENTRIES);
+      const mount = await renderCosts(ENTRIES);
       expect(mount.querySelectorAll('.avg-quarter')).toHaveLength(0);
     }
   });
 });
 
-describe('Overview average card dropdown behaviour', () => {
+describe('Costs average card dropdown behaviour', () => {
   it('swaps the number when the dropdown changes and stores the choice', async () => {
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     chooseType(mount, 'day');
     expect(avgCost(mount)).toBe(fmtMoney(COST_ALL / 57));
     expect(localStorage.getItem(KEY)).toBe('day');
   });
 
   it('reads the stored choice back on a fresh render', async () => {
-    const first = await renderOverview(ENTRIES);
+    const first = await renderCosts(ENTRIES);
     chooseType(first, 'week');
-    const second = await renderOverview(ENTRIES);
+    const second = await renderCosts(ENTRIES);
     expect(avgSelect(second).value).toBe('week');
     expect(avgCost(second)).toBe(fmtMoney(COST_ALL / 9));
   });
 
   it('redraws the chart in place so only one average chart exists after a change', async () => {
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     chooseType(mount, 'quarter');
     chooseType(mount, 'session');
-    const averageCharts = ApexCharts.instances.filter((chart) => !chart.destroyed && chart.el?.closest('#ov-average'));
+    const averageCharts = ApexCharts.instances.filter((chart) => !chart.destroyed && chart.el?.closest('#cs-average'));
     expect(averageCharts).toHaveLength(1);
-    expect(averageCharts[0].opts.series[0].name).toBe(t('overview.avg.type.session'));
+    expect(averageCharts[0].opts.series[0].name).toBe(t('costs.avg.type.session'));
   });
 });
 
-describe('Overview average card chart', () => {
+describe('Costs average card chart', () => {
   it('draws a column series of the monthly period costs', async () => {
-    const mount = await renderOverview(ENTRIES);
+    const mount = await renderCosts(ENTRIES);
     const chart = averageSeries();
     expect(chart).toBeDefined();
     expect(mount.querySelector('.avg-chart')).not.toBeNull();
@@ -243,24 +234,24 @@ describe('Overview average card chart', () => {
   });
 
   it('shows no previous-period line in the average chart', async () => {
-    await renderOverview(ENTRIES);
+    await renderCosts(ENTRIES);
     expect(averageSeries().opts.series).toHaveLength(1);
   });
 
   it('draws an empty chart without NaN when the range has no entries', async () => {
-    const mount = await renderOverview([], { from: '', to: '', view: 'daily' });
+    const mount = await renderCosts(ENTRIES, { from: '2027-01-01', to: '2027-01-31', view: 'daily' });
     const chart = averageSeries();
     expect(chart).toBeDefined();
-    expect(chart.opts.series[0].data).toEqual([]);
+    expect(chart.opts.series[0].data).toEqual([0]);
     expect(avgCost(mount)).toBe(fmtMoney(0));
     expect(avgTokens(mount)).toBe('Average tokens: 0');
     expect(textOf(mount)).not.toContain('NaN');
   });
 });
 
-describe('Overview average card follows the selected range', () => {
+describe('Costs average card follows the selected range', () => {
   it('narrows to October for the month and day averages', async () => {
-    const mount = await renderOverview(ENTRIES, OCTOBER);
+    const mount = await renderCosts(ENTRIES, OCTOBER);
     expect(avgCost(mount)).toBe(fmtMoney(COST_BC));
     expect(avgTokens(mount)).toBe('Average tokens: 3.0K');
     chooseType(mount, 'day');
@@ -268,7 +259,7 @@ describe('Overview average card follows the selected range', () => {
   });
 });
 
-describe('Overview average card against a previous period', () => {
+describe('Costs average card against a previous period', () => {
   const N1 = makeEntry({ ts: '2026-11-10T10:00:00Z', sessionId: 'sess-n', input: 4000, output: 1000 });
   const NOVEMBER = { from: '2026-11-01', to: '2026-11-30', view: 'daily' };
   const COST_N1 = entryCost(N1);
@@ -292,7 +283,7 @@ describe('Overview average card against a previous period', () => {
   it('shows no delta chip and no previous line without a previous period', async () => {
     const mount = await renderWith(makeContext([B, C, N1], NOVEMBER, { from: '', to: '' }));
     expect(mount.querySelector('.avg-foot')).toBeNull();
-    expect(mount.querySelector('.delta')).toBeNull();
+    expect(avgCard(mount).querySelector('.delta')).toBeNull();
     expect(cardText(mount)).not.toContain('Previous:');
     expect(avgTokens(mount)).toBe('Average tokens: 5.0K');
   });

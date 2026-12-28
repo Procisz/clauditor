@@ -1,15 +1,21 @@
 import { monthForecast, weekdayAverages } from '../../core/metrics.js';
-import { fmtFixed, fmtMoney } from '../../core/utils.js';
-import { cssToken, makeChart, moneyAxis } from '../../ui/charts.js';
+import { fmtFixed, fmtInt, fmtMoney, fmtNum } from '../../core/utils.js';
+import { cssToken, destroyChartsIn, makeChart, moneyAxis } from '../../ui/charts.js';
 import { attachLegend, seriesItems } from '../../ui/legend.js';
 import { t } from '../../i18n/index.js';
-import { TOKEN_TOKENS, TOKEN_TYPES, cacheSeries, tokenCostSeries } from './data.js';
+import { AVERAGE_TYPES, DEFAULT_TYPE, labelOf, readTokenTrendType, saveTokenTrendType } from './averages.js';
+import { TOKEN_TOKENS, TOKEN_TYPES, cacheSeries, tokenCostSeries, tokenTotalSeries } from './data.js';
 import { bucketLabel, tokenTypeLabel, weekdayLabels } from './format.js';
 
 const HEIGHT = 300;
 
 const xCategories = (keys, view) => ({
   categories: keys.map((key) => bucketLabel(key, view)),
+  tickAmount: Math.min(keys.length, 12),
+});
+
+const trendCategories = ({ keys, labels, view }) => ({
+  categories: view === 'session' ? labels : keys.map((key) => labelOf(key, view)),
   tickAmount: Math.min(keys.length, 12),
 });
 
@@ -75,6 +81,30 @@ export function renderTokenCost(el, entries, range, markup) {
   });
   attachLegend(chart, { items: seriesItems(names, colors) });
   return chart;
+}
+
+export function renderTokenTrend(el, entries, range, markup) {
+  const select = el.closest('.card').querySelector('.tt-select');
+  const draw = (id) => {
+    destroyChartsIn(el);
+    const series = tokenTotalSeries(entries, range, markup, id);
+    return makeChart(el, {
+      chart: { type: 'bar', height: HEIGHT },
+      series: [{ name: t('costs.tokenTrend.series'), data: series.totals }],
+      colors: [cssToken('--c-input')],
+      plotOptions: { bar: { borderRadius: 3, columnWidth: '70%' } },
+      xaxis: trendCategories(series),
+      yaxis: { min: 0, labels: { formatter: (v) => fmtNum(v) } },
+      legend: { show: false },
+      tooltip: { shared: true, intersect: false, y: { formatter: (v) => fmtInt(v) } },
+    });
+  };
+  draw(readTokenTrendType());
+  select.onchange = () => {
+    const id = AVERAGE_TYPES.includes(select.value) ? select.value : DEFAULT_TYPE;
+    saveTokenTrendType(id);
+    draw(id);
+  };
 }
 
 export function renderCache(el, entries, range, markup) {

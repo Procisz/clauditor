@@ -7,22 +7,39 @@ import { bucketLabel } from './format.js';
 
 export const AVERAGE_TYPES = Object.freeze(['session', 'quarter', 'month', 'week', 'day']);
 export const AVERAGE_KEY = 'clauditor_average_type';
-const DEFAULT_TYPE = 'month';
-const VIEW_OF = { quarter: 'quarterly', month: 'monthly', week: 'weekly', day: 'daily' };
+export const TOKEN_TREND_KEY = 'clauditor_token_trend_type';
+export const DEFAULT_TYPE = 'month';
+export const VIEW_OF = { quarter: 'quarterly', month: 'monthly', week: 'weekly', day: 'daily' };
 
-export function readAverageType() {
+function readType(key) {
   try {
-    const stored = localStorage.getItem(AVERAGE_KEY);
+    const stored = localStorage.getItem(key);
     return AVERAGE_TYPES.includes(stored) ? stored : DEFAULT_TYPE;
   } catch {
     return DEFAULT_TYPE;
   }
 }
 
-export function saveAverageType(id) {
+function saveType(key, id) {
   try {
-    localStorage.setItem(AVERAGE_KEY, id);
+    localStorage.setItem(key, id);
   } catch {}
+}
+
+export function readAverageType() {
+  return readType(AVERAGE_KEY);
+}
+
+export function saveAverageType(id) {
+  saveType(AVERAGE_KEY, id);
+}
+
+export function readTokenTrendType() {
+  return readType(TOKEN_TREND_KEY);
+}
+
+export function saveTokenTrendType(id) {
+  saveType(TOKEN_TREND_KEY, id);
 }
 
 const perSession = (value, sessions) => (sessions > 0 ? value / sessions : 0);
@@ -77,12 +94,12 @@ export function averageModel(ctx, id) {
 
 const quarterLabel = (key) => {
   const [year, q] = key.split('-Q');
-  return t('overview.avg.quarterKey', { q, year });
+  return t('costs.avg.quarterKey', { q, year });
 };
 
-const labelOf = (key, view) => (view === 'quarterly' ? quarterLabel(key) : bucketLabel(key, view));
+export const labelOf = (key, view) => (view === 'quarterly' ? quarterLabel(key) : bucketLabel(key, view));
 
-const quarterRow = ({ q, cost, tokens }) => `<span class="avg-quarter">${esc(t('overview.avg.quarterRow', { q, cost: fmtMoney(cost), tokens: fmtNum(tokens) }))}</span>`;
+const quarterRow = ({ q, cost, tokens }) => `<span class="avg-quarter">${esc(t('costs.avg.quarterRow', { q, cost: fmtMoney(cost), tokens: fmtNum(tokens) }))}</span>`;
 
 function bodyHtml(id, model) {
   const foot = model.prior == null
@@ -92,9 +109,9 @@ function bodyHtml(id, model) {
     ? `<span class="avg-quarters">${model.quarters.map(quarterRow).join('')}</span>`
     : '';
   return `<div class="avg-main">
-      <span class="avg-label">${esc(t(`overview.avg.${id}`))}${tipDot(t(`overview.avg.${id}Tip`))}</span>
+      <span class="avg-label">${esc(t(`costs.avg.${id}`))}${tipDot(t(`costs.avg.${id}Tip`))}</span>
       <span class="avg-cost">${esc(fmtMoney(model.cost))}</span>
-      <span class="avg-tokens">${esc(t('overview.avg.tokens', { value: fmtNum(model.tokens) }))}</span>
+      <span class="avg-tokens">${esc(t('costs.avg.tokens', { value: fmtNum(model.tokens) }))}</span>
       ${foot}
     </div>
     ${quarters}
@@ -104,7 +121,7 @@ function bodyHtml(id, model) {
 function drawChart(el, model, id) {
   return makeChart(el, {
     chart: { type: 'line', height: 300 },
-    series: [{ name: t(`overview.avg.type.${id}`), type: 'column', data: model.series }],
+    series: [{ name: t(`costs.avg.type.${id}`), type: 'column', data: model.series }],
     colors: [cssToken('--c-cache-write')],
     plotOptions: { bar: { borderRadius: 3, columnWidth: '70%' } },
     markers: { size: 0 },
@@ -115,19 +132,26 @@ function drawChart(el, model, id) {
   });
 }
 
-export function averageCard() {
-  const current = readAverageType();
+function typeSelect({ className, label, current }) {
   const options = AVERAGE_TYPES
-    .map((id) => `<option value="${id}"${id === current ? ' selected' : ''}>${esc(t(`overview.avg.type.${id}`))}</option>`)
+    .map((id) => `<option value="${id}"${id === current ? ' selected' : ''}>${esc(t(`costs.avg.type.${id}`))}</option>`)
     .join('');
+  return `<select class="dt-size ${className}" aria-label="${esc(label)}">${options}</select>`;
+}
+
+export function tokenTrendSelect() {
+  return typeSelect({ className: 'avg-select tt-select', label: t('costs.tokenTrend.typeLabel'), current: readTokenTrendType() });
+}
+
+export function averageCard() {
   return chartCard({
     span: 12,
     color: 'var(--c-cache-write)',
     iconId: 'i-models',
-    id: 'ov-average',
-    title: t('overview.average'),
-    sub: esc(t('overview.averageSub')),
-    actions: `<select class="dt-size avg-select" aria-label="${esc(t('overview.avg.typeLabel'))}">${options}</select>`,
+    id: 'cs-average',
+    title: t('costs.average'),
+    sub: esc(t('costs.averageSub')),
+    actions: typeSelect({ className: 'avg-select', label: t('costs.avg.typeLabel'), current: readAverageType() }),
   });
 }
 

@@ -16,7 +16,7 @@ const HOSTS = {
   models: ['md-share', 'md-over-time', 'md-cost-per-request', 'md-token-mix', 'md-effort'],
   projects: ['pj-treemap', 'pj-over-time', 'pj-cost-vs-sessions', 'pj-models'],
   sessions: ['ss-length', 'ss-cost-dist', 'ss-agent-types', 'ss-subagent-share', 'ss-per-bucket', 'ss-source'],
-  costs: ['cs-budget', 'cs-forecast', 'cs-token-cost', 'cs-cache', 'cs-weekday', 'cs-tokens'],
+  costs: ['cs-average', 'cs-token-trend', 'cs-budget', 'cs-forecast', 'cs-token-cost', 'cs-cache', 'cs-weekday', 'cs-tokens'],
 };
 
 const APEX_HOSTS = {
@@ -25,7 +25,7 @@ const APEX_HOSTS = {
   models: ['md-share', 'md-over-time', 'md-cost-per-request', 'md-token-mix', 'md-effort'],
   projects: ['pj-treemap', 'pj-over-time', 'pj-cost-vs-sessions', 'pj-models'],
   sessions: ['ss-length', 'ss-cost-dist', 'ss-agent-types', 'ss-subagent-share', 'ss-per-bucket', 'ss-source'],
-  costs: ['cs-forecast', 'cs-token-cost', 'cs-cache', 'cs-weekday'],
+  costs: ['cs-token-trend', 'cs-forecast', 'cs-token-cost', 'cs-cache', 'cs-weekday'],
 };
 
 const ROUTE_ORDER = ['overview', 'today', 'models', 'projects', 'sessions', 'costs'];
@@ -160,6 +160,164 @@ describe.each(Object.keys(EMPTY_MESSAGE))('%s page without entries', (id) => {
     const mount = await renderPage(page(), empty());
     expect(mount.textContent).toContain(messages.hu[`nav.${id}`]);
     expect(mount.textContent).toContain(messages.hu[EMPTY_MESSAGE[id]]);
+  });
+});
+
+describe('Costs token usage over time chart', () => {
+  const costs = () => pages.find((p) => p.id === 'costs');
+  const TOKEN_KEY = 'clauditor_token_trend_type';
+  const AVERAGE_KEY = 'clauditor_average_type';
+  const DAYS = { from: '2026-10-09', to: '2026-10-11', view: 'daily' };
+  const WEEKS = { from: '2026-10-05', to: '2026-10-18', view: 'daily' };
+  const A = makeEntry({ ts: '2026-10-09T10:00:00Z', sessionId: 'sess-a', slug: 'alpha', input: 1000, output: 200, cacheWrite: 300, cacheWrite1h: 100, cacheRead: 4000 });
+  const B = makeEntry({ ts: '2026-10-09T15:00:00Z', sessionId: 'sess-b', slug: 'beta', input: 500, output: 100, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0 });
+  const C = makeEntry({ ts: '2026-10-11T08:00:00Z', sessionId: 'sess-c', slug: 'gamma', input: 0, output: 50, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 2000 });
+  const ALL = [A, B, C];
+  const ctxFor = (all, range) => makeContext(all, {
+    range,
+    entries: inRange(all, range),
+    previous: { from: '', to: '', entries: [] },
+  });
+  const tokenChart = (mount) => ApexCharts.instances
+    .filter((c) => c.el?.id === 'cs-token-trend' && mount.contains(c.el))
+    .at(-1);
+  const series = (mount) => tokenChart(mount).opts.series[0].data;
+  const cardOf = (mount, id) => mount.querySelector(`#${id}`).closest('.card');
+  const tokenSelect = (mount) => cardOf(mount, 'cs-token-trend').querySelector('.tt-select');
+  const averageSelect = (mount) => cardOf(mount, 'cs-average').querySelector('.avg-select');
+  const chooseTokenType = (mount, id) => {
+    const select = tokenSelect(mount);
+    select.value = id;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const renderTokens = (all, range, type) => {
+    if (type) localStorage.setItem(TOKEN_KEY, type);
+    return renderPage(costs(), ctxFor(all, range));
+  };
+
+  it('draws one column series named Total tokens into the token chart', async () => {
+    const mount = await renderTokens(ALL, DAYS);
+    const chart = tokenChart(mount);
+    expect(chart).toBeDefined();
+    expect(chart.opts.chart.type).toBe('bar');
+    expect(chart.opts.series).toHaveLength(1);
+    expect(chart.opts.series[0].name).toBe('Total tokens');
+  });
+
+  it('groups by month when nothing is saved, one column for the month of the range', async () => {
+    const mount = await renderTokens(ALL, DAYS);
+    expect(tokenSelect(mount).value).toBe('month');
+    expect(series(mount)).toEqual([8150]);
+    expect(tokenChart(mount).opts.xaxis.categories).toHaveLength(1);
+  });
+
+  it('groups by quarter with one column for the quarter of the range', async () => {
+    const mount = await renderTokens(ALL, WEEKS, 'quarter');
+    expect(series(mount)).toEqual([8150]);
+    expect(tokenChart(mount).opts.xaxis.categories).toHaveLength(1);
+  });
+
+  it('groups by month with one column per month, ignoring the range view', async () => {
+    const mount = await renderTokens(ALL, WEEKS, 'month');
+    expect(series(mount)).toEqual([8150]);
+    expect(tokenChart(mount).opts.xaxis.categories).toHaveLength(1);
+  });
+
+  it('groups by week, one column per week of the range', async () => {
+    const mount = await renderTokens(ALL, WEEKS, 'week');
+    expect(series(mount)).toEqual([8150, 0]);
+    expect(tokenChart(mount).opts.xaxis.categories).toHaveLength(2);
+  });
+
+  it('groups by day and counts a day without entries as zero', async () => {
+    const mount = await renderTokens(ALL, DAYS, 'day');
+    expect(series(mount)).toEqual([6100, 0, 2050]);
+    expect(tokenChart(mount).opts.xaxis.categories).toHaveLength(3);
+  });
+
+  it('gives one column per session in start order with the session names as categories', async () => {
+    const mount = await renderTokens(ALL, DAYS, 'session');
+    expect(series(mount)).toEqual([5500, 600, 2050]);
+    expect(tokenChart(mount).opts.xaxis.categories).toEqual(['alpha', 'beta', 'gamma']);
+  });
+
+  it('counts the one hour part of a cache write once, inside the cache write total', async () => {
+    const onlyWrite = makeEntry({ ts: '2026-10-10T10:00:00Z', input: 0, output: 0, cacheWrite: 300, cacheWrite1h: 300, cacheRead: 0 });
+    const mount = await renderTokens([onlyWrite], DAYS, 'day');
+    expect(series(mount)).toEqual([0, 300, 0]);
+  });
+
+  it('counts only the entries inside the selected range', async () => {
+    const later = { from: '2026-10-10', to: '2026-10-11', view: 'daily' };
+    const mount = await renderTokens(ALL, later, 'day');
+    expect(series(mount)).toEqual([0, 2050]);
+  });
+
+  it('draws zeros without NaN when no entry falls in the selected range', async () => {
+    const empty = { from: '2026-10-20', to: '2026-10-22', view: 'daily' };
+    const mount = await renderTokens(ALL, empty, 'day');
+    const data = series(mount);
+    expect(data).toEqual([0, 0, 0]);
+    expect(data.every(Number.isFinite)).toBe(true);
+    expect(mount.textContent).not.toContain('NaN');
+  });
+
+  it('shows the saved grouping in the dropdown and draws it on render', async () => {
+    const mount = await renderTokens(ALL, DAYS, 'day');
+    expect(tokenSelect(mount).value).toBe('day');
+    expect(series(mount)).toEqual([6100, 0, 2050]);
+  });
+
+  it('falls back to month when the saved grouping is not a known type', async () => {
+    localStorage.setItem(TOKEN_KEY, 'hourly');
+    const mount = await renderPage(costs(), ctxFor(ALL, DAYS));
+    expect(tokenSelect(mount).value).toBe('month');
+    expect(series(mount)).toEqual([8150]);
+  });
+
+  it('redraws and saves the choice when the dropdown changes', async () => {
+    const mount = await renderTokens(ALL, DAYS);
+    chooseTokenType(mount, 'day');
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('day');
+    expect(series(mount)).toEqual([6100, 0, 2050]);
+  });
+
+  it('keeps the token and average dropdowns independent of each other', async () => {
+    localStorage.setItem(AVERAGE_KEY, 'session');
+    const mount = await renderTokens(ALL, DAYS);
+    chooseTokenType(mount, 'week');
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('week');
+    expect(localStorage.getItem(AVERAGE_KEY)).toBe('session');
+    expect(averageSelect(mount).value).toBe('session');
+    expect(tokenSelect(mount).value).toBe('week');
+  });
+
+  it('places the average card first and the token chart second, both before the budget card', async () => {
+    const mount = await renderTokens(ALL, DAYS);
+    const items = [...mount.querySelector('.grid12').children];
+    expect(items.indexOf(cardOf(mount, 'cs-average'))).toBe(0);
+    expect(items.indexOf(cardOf(mount, 'cs-token-trend'))).toBe(1);
+    expect(items.indexOf(cardOf(mount, 'cs-budget'))).toBeGreaterThan(1);
+  });
+
+  it('keeps the token usage and monthly totals cards on the page', async () => {
+    const mount = await renderTokens(ALL, DAYS);
+    const titles = cardTitles(mount);
+    expect(titles).toContain('Token usage');
+    expect(titles).toContain('Monthly totals');
+    expect(mount.querySelector('#cs-tokens')).not.toBeNull();
+  });
+
+  it('shows the token chart title, series name and dropdown labels in Hungarian', async () => {
+    setLang('hu');
+    const mount = await renderTokens(ALL, DAYS);
+    expect(cardTitles(mount)).toContain(messages.hu['costs.tokenTrend.title']);
+    expect(series(mount)).toEqual([8150]);
+    expect(tokenChart(mount).opts.series[0].name).toBe(messages.hu['costs.tokenTrend.series']);
+    expect(tokenSelect(mount).getAttribute('aria-label')).toBe(messages.hu['costs.tokenTrend.typeLabel']);
+    expect([...tokenSelect(mount).options].map((o) => o.textContent)).toEqual(
+      ['session', 'quarter', 'month', 'week', 'day'].map((id) => messages.hu[`costs.avg.type.${id}`]),
+    );
   });
 });
 
